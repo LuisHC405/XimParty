@@ -52,17 +52,27 @@ async function startCamera() {
   const video = {width: {ideal: width}, height: {ideal: height}, frameRate: {ideal: frameRate}};
   if (userPreferences.cameraDevice) video.deviceId = {exact: userPreferences.cameraDevice};
   if (currentCall.cam) stopLocal("cam");
+  let cameraStream = null;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({video});
-    if (getCall() !== currentCall) { stream.getTracks().forEach(track => track.stop()); return; }
-    stream.getVideoTracks()[0].contentHint = "motion";
-    addLocal("cam", stream);
+    cameraStream = await navigator.mediaDevices.getUserMedia({video});
+    if (getCall() !== currentCall) { cameraStream.getTracks().forEach(track => track.stop()); return; }
+    cameraStream.getVideoTracks()[0].contentHint = "motion";
+    addLocal("cam", cameraStream);
     setBtn("#bcam", true, "Câmera: ligada");
     note("");
     await refreshCameraDevices();
     syncCameraPreview();
     if (userPreferences.cameraMirrorRemote) await queueCameraMirror(true);
   } catch (error) {
+    console.error("Falha ao iniciar ou configurar a câmera:", error);
+    const captureIsActive = cameraStream && getCall() === currentCall && currentCall.cam === cameraStream &&
+      cameraStream.getVideoTracks().some(track => track.readyState === "live");
+    if (captureIsActive) {
+      setBtn("#bcam", true, "Câmera: ligada");
+      note("");
+      return;
+    }
+    if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
     setBtn("#bcam", false, "Câmera");
     note(errText(error, "a câmera"));
   }
@@ -187,11 +197,25 @@ $("#bscr").onclick = async () => {
   if (!getCall()) return;
   if (getCall().scr) return stopLocal("scr");
   const quality = voice.q();
+  let screenStream = null;
   try {
-    const s = await navigator.mediaDevices.getDisplayMedia({video: {width: {ideal: quality.w}, height: {ideal: quality.h}, frameRate: {ideal: quality.fps}}, audio: $("#saud").checked});
-    s.getVideoTracks()[0].contentHint = $("#hint").value;
-    addLocal("scr", s); setBtn("#bscr", true, "Parar tela"); note("");
-  } catch (e) { note(errText(e, "a tela")); }
+    screenStream = await navigator.mediaDevices.getDisplayMedia({video: {width: {ideal: quality.w}, height: {ideal: quality.h}, frameRate: {ideal: quality.fps}}, audio: $("#saud").checked});
+    screenStream.getVideoTracks()[0].contentHint = $("#hint").value;
+    addLocal("scr", screenStream);
+    setBtn("#bscr", true, "Parar tela");
+    note("");
+  } catch (error) {
+    console.error("Falha ao iniciar ou configurar a transmissão de tela:", error);
+    const captureIsActive = screenStream && getCall() && getCall().scr === screenStream &&
+      screenStream.getVideoTracks().some(track => track.readyState === "live");
+    if (captureIsActive) {
+      setBtn("#bscr", true, "Parar tela");
+      note("");
+      return;
+    }
+    if (screenStream) screenStream.getTracks().forEach(track => track.stop());
+    note(errText(error, "a tela"));
+  }
 };
 $("#bmic").onclick = () => {
   if (!getCall()) return;
@@ -248,7 +272,6 @@ $("#saud").onchange = () => {
   if (t.length) t.forEach(x => x.enabled = $("#saud").checked);
   else if ($("#saud").checked) $("#sethint").textContent = "Esta tela foi iniciada sem áudio. Pare e compartilhe de novo para incluir o som.";
 };
-$("#bleave").onclick = () => { leave(); openText("geral"); };
 function leave() {
   if (!getCall()) return;
   if (document.fullscreenElement && $("#grid").contains(document.fullscreenElement)) {

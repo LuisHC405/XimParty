@@ -4,11 +4,16 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8000
+      CHAT_DATA_FILE: /data/chat.json
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
     expose:
       - "8000"
     read_only: true
     tmpfs:
       - /tmp
+    volumes:
+      - chat_data:/data
     cap_drop:
       - ALL
     security_opt:
@@ -30,5 +35,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  chat_data:
   caddy_data:
   caddy_config:

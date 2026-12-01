@@ -1,5 +1,6 @@
 ﻿import { createLocalDatabase } from "./storage/localDatabase.js";
 import { createMessageCrud } from "./messages/messageCrud.js";
+import { createSharedChatDatabase } from "./messages/sharedChatDatabase.js";
 import { createVoiceSignaling } from "./voice/voiceSignaling.js";
 import { createSoundboard } from "./audio/soundboard.js";
 import { createAccounts } from "./accounts/accounts.js";
@@ -14,12 +15,17 @@ const db = createLocalDatabase();
 let vc = null;
 const TEXT = ["geral", "jogos", "dev"], VOICE = ["voz-1", "voz-2", "voz-3"];
 let R;
-const accounts = createAccounts({$, db, getCall: () => vc, getSignaling: () => R, VOICE, renderVBar: () => renderVBar()});
+let voiceCall, media;
+const accounts = createAccounts({
+  $, db, getCall: () => vc, getSignaling: () => R, VOICE,
+  renderVBar: () => renderVBar(),
+  isPeerMuted: peerId => voiceCall ? voiceCall.isPeerMuted(peerId) : false,
+  togglePeerMute: peerId => voiceCall ? voiceCall.togglePeerMute(peerId) : false
+});
 R = createVoiceSignaling(() => accounts.identity());
 const preferences = createPreferences({$, getCall: () => vc});
 const userPreferences = preferences.userPreferences;
-let voiceCall, media;
-const soundboard = createSoundboard({$, getCall: () => vc, addStream: (...args) => voiceCall.addStream(...args), closeSettings: () => media.closeSettings()});
+const soundboard = createSoundboard({$, getCall: () => vc, addStream: (...args) => voiceCall.addStream(...args)});
 const navigation = createNavigation({$, TEXT, VOICE, getCall: () => vc, openText, openVoice: id => voiceCall.openVoice(id)});
 const tiles = createVideoTiles({$, getCall: () => vc, getCameraMirror: () => userPreferences.cameraMirror, relabelPeers: () => relabel(), note});
 /* ---------- contas e pessoas ---------- */
@@ -39,7 +45,7 @@ $("#vleave").onclick = () => { const inVoice = !$(".vc").classList.contains("hid
 
 /* ---------- navegação ---------- */
 const messageCrud = createMessageCrud({
-  db,
+  db: createSharedChatDatabase(() => accounts.identity()),
   getIdentity: () => accounts.identity(),
   setRoom: room => { window._room = room; },
   requireProfile: () => accounts.showGate(false)
@@ -66,7 +72,15 @@ media = createMediaControls({$, getCall: () => vc, setCall: call => { vc = call;
 
 /* ---------- voz (WebRTC em malha, sinalização via room) ---------- */
 /* ---------- câmera, tela, mic ---------- */
-function note(t) { const el = $("#vmsg"); el.textContent = t; el.classList.toggle("hide", !t); }
+let notificationTimeout = null;
+function note(message) {
+  const notification = $("#vmsg"), text = $("#vmsgText");
+  window.clearTimeout(notificationTimeout);
+  text.textContent = message;
+  notification.classList.toggle("hide", !message);
+  if (message) notificationTimeout = window.setTimeout(() => note(""), 8000);
+}
+$("#vmsgClose").onclick = () => note("");
 function renderVBar() {
   const bar = $("#vbar"); if (!vc) { bar.replaceChildren(); return; }
   const seen = new Set(), rows = [];
@@ -95,15 +109,49 @@ function relabel() {
 /* ---------- estatísticas locais de envio ---------- */
 async function stats() {
   if (!vc) return;
-  const pc = Object.values(vc.pcs)[0]; if (!pc) { $("#stat").textContent = "Aguardando outros participantes…"; return; }
+  const remoteParticipants = vc.r.peers().filter(participant => participant.kind === "viewer" && !participant.isMe);
+  const peerConnections = Object.values(vc.pcs);
+  if (remoteParticipants.length === 0) { $("#stat").textContent = "Aguardando outros participantes…"; return; }
+  if (peerConnections.length === 0) {
+    $("#stat").textContent = `${remoteParticipants.length} participante(s) na sala · estabelecendo conexão…`;
+    return;
+  }
   try {
-    let bytes = 0, fps = 0, w = 0, h = 0, codec = "";
-    (await pc.getStats()).forEach(r => {
-      if (r.type === "outbound-rtp" && r.kind === "video") { bytes += r.bytesSent; fps = Math.max(fps, r.framesPerSecond || 0); w = Math.max(w, r.frameWidth || 0); h = Math.max(h, r.frameHeight || 0); }
-    });
+    let bytes = 0, fps = 0, width = 0, height = 0, inboundBytes = 0, inboundFramesDecoded = 0, inboundFramesReceived = 0;
+    const reports = await Promise.all(peerConnections.map(peerConnection => peerConnection.getStats()));
+    reports.forEach(report => report.forEach(stat => {
+      const mediaKind = stat.kind || stat.mediaType;
+      if (stat.type === "outbound-rtp" && mediaKind === "video") {
+        bytes += stat.bytesSent || 0;
+        fps = Math.max(fps, stat.framesPerSecond || 0);
+        width = Math.max(width, stat.frameWidth || 0);
+        height = Math.max(height, stat.frameHeight || 0);
+      } else if (stat.type === "inbound-rtp" && mediaKind === "video") {
+        inboundBytes += stat.bytesReceived || 0;
+        inboundFramesDecoded += stat.framesDecoded || 0;
+        inboundFramesReceived += stat.framesReceived || 0;
+      }
+    }));
+    if (width === 0 || height === 0) {
+      const connectedPeers = peerConnections.filter(peerConnection => peerConnection.connectionState === "connected").length;
+      const remoteVideoTiles = Object.values(vc.tiles).filter(tile => !tile.local && tile.video.srcObject).length;
+      if (!connectedPeers) {
+        $("#stat").textContent = `${remoteParticipants.length} participante(s) na sala · estabelecendo conexão…`;
+      } else if (inboundFramesDecoded > 0) {
+        $("#stat").textContent = `Vídeo recebido dos participantes · sua câmera e tela não estão transmitindo`;
+      } else if (inboundBytes > 0 || inboundFramesReceived > 0) {
+        $("#stat").textContent = `Dados de vídeo chegaram, mas nenhum quadro foi decodificado neste navegador`;
+      } else if (remoteVideoTiles > 0) {
+        $("#stat").textContent = `Conectado, mas sem dados de vídeo · confira se a câmera/tela do remetente está ativa; algumas redes precisam de TURN`;
+      } else {
+        $("#stat").textContent = `Conectado a ${remoteParticipants.length} participante(s) · aguardando câmera ou tela dos outros`;
+      }
+      return;
+    }
     const now = performance.now(), previousStats = vc.stats.previous;
     vc.stats.previous = {bytes, now};
-    if (previousStats && w) $("#stat").textContent = `Envio: ${w}×${h} · ${Math.round(fps)} fps · ${((bytes - previousStats.bytes) * 8 / ((now - previousStats.now) / 1000) / 1e6).toFixed(1)} Mbps · ${Object.keys(vc.pcs).length} conexão(ões)`;
+    const bitrate = previousStats ? ((bytes - previousStats.bytes) * 8 / ((now - previousStats.now) / 1000) / 1e6).toFixed(1) : "0.0";
+    $("#stat").textContent = `Envio: ${width}×${height} · ${Math.round(fps)} fps · ${bitrate} Mbps · ${remoteParticipants.length} participante(s)`;
   } catch (e) {}
 }
 

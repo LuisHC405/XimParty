@@ -60,7 +60,7 @@ O aplicativo tem duas partes: o código do navegador, que desenha a interface e 
 ### Abrir a página
 
 1. O navegador pede a página ao servidor iniciado por `server.cjs`.
-2. `server/createAppServer.cjs` direciona a requisição para presença, voz ou arquivos estáticos.
+2. `server/createAppServer.cjs` direciona a requisição para presença, voz, configuração ICE ou arquivos estáticos.
 3. `server/staticFileService.cjs` entrega `salas.html`, `styles.css` e os módulos JavaScript.
 4. `src/main.js` conecta os controles da página aos módulos de mensagens, voz e áudio.
 
@@ -69,7 +69,8 @@ O aplicativo tem duas partes: o código do navegador, que desenha a interface e 
 1. `src/main.js` chama `openVoice` quando alguém escolhe uma sala de voz.
 2. `src/voice/voiceSignaling.js` conversa com as rotas `/api/voice`.
 3. `server/voiceRoomService.cjs` mantém a lista temporária de participantes e troca mensagens de sinalização.
-4. Os navegadores negociam uma conexão WebRTC. O áudio e o vídeo seguem entre os participantes quando a rede permite.
+4. `server/iceConfigService.cjs` fornece STUN e, quando configurado, credenciais TURN temporárias.
+5. Os navegadores negociam uma conexão WebRTC. O áudio e o vídeo seguem entre os participantes quando a rede permite.
 
 O servidor ajuda os navegadores a se encontrarem; ele não grava a chamada. A qualidade e a conexão dependem das permissões do navegador, da rede e, em algumas redes, de um servidor TURN.
 
@@ -86,16 +87,17 @@ O servidor ajuda os navegadores a se encontrarem; ele não grava a chamada. A qu
 | `src/media/videoTiles.js` | Cartões de câmera/tela, foco da transmissão e tela cheia. |
 | `src/voice/voiceCall.js` | Entrada e saída das salas de voz, participantes e negociação WebRTC. |
 | `src/media/mediaControls.js` | Controles de câmera, microfone, tela e configurações de transmissão. |
-| `src/audio/soundboard.js` | Reprodução e envio de áudios MP3 para a chamada. |
+| `src/audio/soundboard.js` | Reprodução e envio de arquivos de áudio compatíveis com o navegador para a chamada. |
 | `src/messages/messageCrud.js` | Criar, listar, editar e apagar mensagens. |
 | `src/storage/localDatabase.js` | Adaptador de armazenamento local para mensagens e perfis. |
 | `src/voice/voiceSignaling.js` | Cliente do protocolo de sinalização de voz. |
-| `src/audio/audioLibrary.js` | Biblioteca de MP3 guardada no navegador. |
+| `src/audio/audioLibrary.js` | Biblioteca de arquivos de áudio guardada no navegador. |
 | `server.cjs` | Configuração de `HOST` e `PORT` e inicialização do servidor. |
 | `server/createAppServer.cjs` | Roteamento HTTP entre os serviços. |
 | `server/voiceRoomService.cjs` | Classe `VoiceRoomService`: participantes e eventos das chamadas. |
 | `server/pagePresenceService.cjs` | Classe `PagePresenceService`: usuários online e suas sessões. |
 | `server/staticFileService.cjs` | Classe `StaticFileService`: entrega segura dos arquivos da aplicação. |
+| `server/iceConfigService.cjs` | Classe `IceConfigService`: fornece STUN e credenciais TURN temporárias para WebRTC. |
 | `server/httpUtils.cjs` | Leitura de JSON, respostas HTTP e validação de fotos de perfil. |
 | `Dockerfile` | Instruções para montar a imagem do aplicativo. |
 | `compose.yaml` | Serviços Docker do aplicativo e do Caddy. |
@@ -134,6 +136,7 @@ Cada classe tem uma responsabilidade principal. Se for alterar a lista de usuár
 | `POST /api/presence/heartbeat` | Presença | Atualiza nome, cor, foto e sala da sessão ativa. |
 | `GET /api/presence` | Presença | Lista as pessoas online. |
 | `POST /api/presence/leave` | Presença | Remove a sessão quando a página fecha. |
+| `GET /api/ice-config` | ICE | Entrega servidores STUN e credenciais TURN temporárias, se configurados. |
 | `POST /api/voice/join` | Voz | Entra em uma sala de voz. |
 | `GET /api/voice/poll` | Voz | Busca novos eventos da sala. |
 | `POST /api/voice/presence` | Voz | Atualiza estado de microfone, câmera e tela. |
@@ -182,4 +185,8 @@ Para configurar as credenciais:
 4. Inicie com `docker compose up --build -d`.
 
 O `Caddyfile` atual escuta em HTTP na porta interna `80`; sozinho, ele não configura HTTPS nem usa o valor `DOMAIN` do `.env`. Para compartilhar externamente, use um túnel HTTPS apontado para `http://127.0.0.1:8081` ou configure um proxy HTTPS apropriado. Não exponha a porta `8000` diretamente à internet. Nunca publique nem envie o arquivo `.env`.
+
+### Melhorar rotas de voz com TURN
+
+O aplicativo usa STUN por padrão. STUN ajuda os navegadores a encontrar uma rota direta; algumas redes ainda bloqueiam essa conexão. Para essas pessoas, configure um servidor TURN público (por exemplo, coturn em um VPS) com autenticação REST por segredo compartilhado. No `.env`, defina `TURN_URLS` com as URLs `turn:`/`turns:` separadas por vírgula e `TURN_SHARED_SECRET` com o mesmo segredo configurado no coturn. O servidor gera credenciais temporárias de seis horas para o navegador. O próprio projeto não hospeda nem fornece um relay TURN; o VPS/provedor TURN precisa estar ativo e com as portas de mídia liberadas.
 

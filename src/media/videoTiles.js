@@ -22,6 +22,31 @@ function addTile(stream, label, local, audioOnly, peer, sourceType = "") {
   fullscreenButton.setAttribute("aria-label", fullscreenButton.title);
   fullscreenButton.setAttribute("aria-pressed", "false");
   fullscreenButton.addEventListener("click", () => toggleTileFullscreen(stream.id));
+  let controlsTimeout = 0;
+  const hideControls = () => {
+    window.clearTimeout(controlsTimeout);
+    if (!t.matches(":focus-within")) t.classList.remove("controls-visible");
+  };
+  const showControls = () => {
+    t.classList.add("controls-visible");
+    window.clearTimeout(controlsTimeout);
+    if (!t.matches(":focus-within")) controlsTimeout = window.setTimeout(hideControls, 2200);
+  };
+  t.addEventListener("pointerenter", showControls);
+  t.addEventListener("pointermove", showControls);
+  t.addEventListener("pointerleave", event => {
+    if (event.pointerType === "touch") showControls();
+    else hideControls();
+  });
+  t.addEventListener("focusin", () => {
+    window.clearTimeout(controlsTimeout);
+    t.classList.add("controls-visible");
+  });
+  t.addEventListener("focusout", event => {
+    if (t.contains(event.relatedTarget)) return;
+    if (t.matches(":hover")) showControls();
+    else hideControls();
+  });
   t.append(v, s, focusButton, fullscreenButton); $("#grid").append(t);
   getCall().tiles[stream.id] = {el: t, label: s, video: v, sourceType, focusButton, fullscreenButton, peer, local};
   syncTileFocus();

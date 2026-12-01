@@ -1,4 +1,4 @@
-export function createAccounts({$, db, getCall, getSignaling, VOICE, renderVBar}) {
+export function createAccounts({$, db, getCall, getSignaling, VOICE, renderVBar, isPeerMuted = () => false, togglePeerMute = () => false}) {
   let nick = "Convidado" + (100 + Math.random() * 900 | 0);
 const COLORS = ["#4f46e5", "#be185d", "#15803d", "#b45309", "#7e22ce", "#0369a1"];
 let myId = localStorage.getItem("ximparty-user-id");
@@ -82,8 +82,10 @@ async function sendPageHeartbeat() {
 function startPagePresence() {
   void sendPageHeartbeat();
   const timer = setInterval(sendPageHeartbeat, 10000);
+  const rosterTimer = setInterval(refreshPagePresence, 5000);
   window.addEventListener("pagehide", () => {
     clearInterval(timer);
+    clearInterval(rosterTimer);
     const body = new Blob([JSON.stringify({sessionId: pagePresenceSessionId})], {type: "application/json"});
     navigator.sendBeacon("/api/presence/leave", body);
   }, {once: true});
@@ -101,12 +103,22 @@ function renderVoiceRoomMembers() {
   VOICE.forEach(roomId => {
     const list = $("#vm-" + roomId); if (!list) return;
     list.replaceChildren();
-    if (!getCall() || getCall().id !== roomId) return;
+    const isCurrentRoom = getCall() && getCall().id === roomId;
+    const participants = isCurrentRoom
+      ? getCall().r.peers()
+      : pagePresence.filter(person => person.where === roomId).map(person => ({
+        kind: "viewer",
+        peer: person.userId,
+        by: person.userId,
+        isMe: person.userId === myId,
+        presence: {nick: person.nick, color: person.color, photo: person.photo}
+      }));
 
     const seen = new Set();
-    getCall().r.peers().forEach(participant => {
-      if (participant.kind !== "viewer" || seen.has(participant.peer)) return;
-      seen.add(participant.peer);
+    participants.forEach(participant => {
+      const participantKey = participant.by || participant.peer;
+      if (participant.kind !== "viewer" || seen.has(participantKey)) return;
+      seen.add(participantKey);
       const presence = participant.presence || {};
       const profile = profileForPeer(participant, presence);
       const row = document.createElement("div"); row.className = "voice-member";
@@ -114,8 +126,28 @@ function renderVoiceRoomMembers() {
       name.textContent = String(profile.name || presence.nick || "Participante") + (participant.isMe ? " (voc\u00ea)" : "");
       row.title = name.textContent;
       row.append(avEl(profile), name);
+      if (isCurrentRoom && !participant.isMe) {
+        const muteButton = document.createElement("button");
+        muteButton.type = "button";
+        muteButton.className = "voice-member-mute";
+        const updateMuteButton = muted => {
+          muteButton.textContent = muted ? "🔇" : "🔊";
+          muteButton.title = muted ? "Ativar áudio deste participante" : "Silenciar este participante";
+          muteButton.setAttribute("aria-label", muteButton.title);
+          muteButton.setAttribute("aria-pressed", String(muted));
+        };
+        updateMuteButton(isPeerMuted(participant.peer));
+        muteButton.onclick = () => updateMuteButton(togglePeerMute(participant.peer));
+        row.append(muteButton);
+      }
       list.append(row);
     });
+    if (!seen.size) {
+      const empty = document.createElement("span");
+      empty.className = "voice-member-empty";
+      empty.textContent = "Ninguém na chamada";
+      list.append(empty);
+    }
   });
 }
 function renderMe() {
@@ -167,7 +199,11 @@ $("#gfile").onchange = async e => {
     photo = c.toDataURL("image/jpeg", 0.82); $("#gerr").textContent = ""; gPrev();
   } catch (err) { $("#gerr").textContent = "Não foi possível ler essa imagem."; }
 };
-function setWhere(w) { const signaling = getSignaling(); if (signaling && signaling.presence) signaling.presence({where: w}).catch(() => {}); }
+function setWhere(w) {
+  const signaling = getSignaling();
+  if (signaling && signaling.presence) signaling.presence({where: w}).catch(() => {});
+  void sendPageHeartbeat();
+}
 async function initAccount() {
   db.collection("profiles").onSnapshot(snapshot => {
     profs = {}; snapshot.docs.forEach(d => profs[d.id] = d.data());

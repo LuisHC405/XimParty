@@ -10,7 +10,11 @@ export function createVoiceSignaling(getIdentity = () => ({})) {
       cache: "no-store"
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Falha no servidor de voz.");
+    if (!response.ok) {
+      const error = new Error(result.error || "Falha no servidor de voz.");
+      error.status = response.status;
+      throw error;
+    }
     return result;
   }
 
@@ -26,6 +30,12 @@ export function createVoiceSignaling(getIdentity = () => ({})) {
   }
 
   return {
+    async getIceServers() {
+      const response = await fetch("/api/ice-config", {cache: "no-store"});
+      const config = await response.json();
+      if (!response.ok || !Array.isArray(config.iceServers)) throw new Error("Configuração ICE inválida.");
+      return config.iceServers;
+    },
     async join(roomId) {
       if (activeRoom) await activeRoom.leave();
       const peerId = crypto.randomUUID();
@@ -72,11 +82,23 @@ export function createVoiceSignaling(getIdentity = () => ({})) {
               } else if (event.type === "signal") {
                 const listeners = eventListeners.get("sig") || [];
                 listeners.forEach(callback => callback({peer: event.peerId, isMe: false, data: event.data}));
+              } else if (event.type === "replaced" && event.peerId === peerId) {
+                connected = false;
+                if (activeRoom === session) activeRoom = null;
+                const listeners = eventListeners.get("replaced") || [];
+                listeners.forEach(callback => callback());
               }
             }
             await new Promise(resolve => setTimeout(resolve, 250));
           } catch (error) {
             if (!connected) break;
+            if (error.status === 404) {
+              connected = false;
+              if (activeRoom === session) activeRoom = null;
+              const listeners = eventListeners.get("replaced") || [];
+              listeners.forEach(callback => callback());
+              break;
+            }
             console.warn("Voz: conexão com o servidor interrompida; tentando novamente.", error);
             await new Promise(resolve => setTimeout(resolve, 1500));
           }

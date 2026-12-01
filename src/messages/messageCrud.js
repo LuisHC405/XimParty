@@ -27,21 +27,30 @@ export function createMessageCrud({ db, getIdentity, setRoom, requireProfile }) 
           const message = messageDoc.data();
           const row = document.createElement("div");
           row.className = "m";
+          const avatar = document.createElement("div");
+          avatar.className = "m-avatar";
+          avatar.textContent = String(message.nick || "?").trim().charAt(0).toUpperCase();
+          const content = document.createElement("div");
+          content.className = "m-content";
+          const messageHeader = document.createElement("div");
+          messageHeader.className = "m-head";
 
           const author = document.createElement("b");
           author.textContent = String(message.nick || "?");
           const time = document.createElement("small");
           time.textContent = new Date(message.ts).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})
             + (message.updatedAt ? " (editada)" : "");
-          row.append(author, time);
+          messageHeader.append(author, time);
+          content.append(messageHeader);
+          row.append(avatar, content);
 
-          if (myId && message.uid === myId) row.append(editButton(messageDoc, message, room));
-          if (myId && (message.uid === myId || isAdmin)) row.append(deleteButton(messageDoc, room));
+          if (myId && message.uid === myId) messageHeader.append(editButton(messageDoc, message, room));
+          if (myId && (message.uid === myId || isAdmin)) messageHeader.append(deleteButton(messageDoc, room));
 
           if (message.text) {
             const text = document.createElement("div");
             text.textContent = String(message.text);
-            row.append(text);
+            content.append(text);
           }
 
           const media = message.media;
@@ -56,7 +65,7 @@ export function createMessageCrud({ db, getIdentity, setRoom, requireProfile }) 
               element.loading = "lazy";
               element.alt = "";
             }
-            row.append(element);
+            content.append(element);
           }
           return row;
         });

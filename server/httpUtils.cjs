@@ -1,4 +1,4 @@
-const MAX_JSON_BODY_LENGTH = 128 * 1024;
+const MAX_JSON_BODY_LENGTH = 2 * 1024 * 1024;
 
 function sendJson(response, status, data) {
   response.writeHead(status, {

@@ -12,7 +12,7 @@ class VoiceRoomService {
   }
 
   roomFor(name) {
-    if (!this.rooms.has(name)) this.rooms.set(name, {peers: new Map(), events: [], cursor: 0});
+    if (!this.rooms.has(name)) this.rooms.set(name, {peers: new Map(), replacedPeers: new Set(), events: [], cursor: 0});
     return this.rooms.get(name);
   }
 
@@ -46,9 +46,22 @@ class VoiceRoomService {
       return this.sendJson(response, 400, {error: "Sala ou participante inválido."});
     }
     const room = this.roomFor(body.room);
+    const userId = typeof body.userId === "string" ? body.userId.slice(0, 100) : "";
+    // O mesmo perfil pode tentar entrar novamente após recarregar a página.
+    // Remova a sessão anterior para evitar participantes e conexões WebRTC duplicados.
+    if (userId) {
+      for (const [existingPeerId, existingPeer] of room.peers) {
+        if (existingPeer.userId === userId && existingPeerId !== body.peerId) {
+          room.peers.delete(existingPeerId);
+          room.replacedPeers.add(existingPeerId);
+          this.publish(room, {type: "left", peerId: existingPeerId});
+          this.publish(room, {type: "replaced", peerId: existingPeerId});
+        }
+      }
+    }
     const peer = {
       peerId: body.peerId,
-      userId: typeof body.userId === "string" ? body.userId.slice(0, 100) : "",
+      userId,
       presence: {
         nick: typeof body.nick === "string" ? body.nick.slice(0, 30) : "Participante",
         photo: this.safeProfilePhoto(body.photo)
@@ -67,6 +80,10 @@ class VoiceRoomService {
     const after = Number(url.searchParams.get("after") || 0);
     const room = this.rooms.get(roomName);
     const peer = room && room.peers.get(peerId);
+    if (!peer && room && room.replacedPeers.has(peerId)) {
+      const replacedEvents = room.events.filter(event => event.type === "replaced" && event.peerId === peerId && event.id > after);
+      return this.sendJson(response, 200, {cursor: room.cursor, events: replacedEvents});
+    }
     if (!peer) return this.sendJson(response, 404, {error: "Participante não está conectado à sala."});
     peer.lastSeen = Date.now();
     const events = room.events.filter(event => event.id > after && (

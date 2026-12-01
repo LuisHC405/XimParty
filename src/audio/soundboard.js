@@ -1,15 +1,20 @@
 ﻿import {createAudioLibrary} from "./audioLibrary.js";
 
-export function createSoundboard({$, getCall, addStream, closeSettings}) {
+export function createSoundboard({$, getCall, addStream}) {
   const audioLibrary = createAudioLibrary();
   let savedAudio = [], soundObjectUrl = null, loadedSoundId = null, soundContext = null, soundSource = null, soundGain = null;
+const audioMimeByExtension = {
+  mp3: "audio/mpeg", wav: "audio/wav", wave: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg",
+  opus: "audio/opus", m4a: "audio/mp4", aac: "audio/aac", flac: "audio/flac", webm: "audio/webm", weba: "audio/webm"
+};
 function showSavedAudio() {
   const select = $("#soundTrack"), previous = select.value;
-  select.replaceChildren(new Option("Escolha um audio", ""));
+  select.replaceChildren(new Option("Escolha um áudio", ""));
   savedAudio.forEach(track => select.add(new Option(track.name, track.id)));
   if (savedAudio.some(track => track.id === previous)) select.value = previous;
   else if (savedAudio.length) select.value = savedAudio[0].id;
   loadSelectedAudio();
+  renderQuickAudioList();
 }
 function loadSelectedAudio() {
   const track = savedAudio.find(item => item.id === $("#soundTrack").value);
@@ -19,8 +24,61 @@ function loadSelectedAudio() {
   soundObjectUrl = track ? URL.createObjectURL(track.blob) : null;
   loadedSoundId = track ? track.id : null;
   player.src = soundObjectUrl || "";
+  player.load();
   $("#soundDelete").disabled = !track;
   $("#soundPlay").disabled = !track;
+  syncQuickAudioButtons();
+}
+function renderQuickAudioList() {
+  const list = $("#quickAudioList");
+  $("#quickAudioCount").textContent = String(savedAudio.length);
+  if (!savedAudio.length) {
+    const emptyMessage = document.createElement("div");
+    emptyMessage.className = "quick-audio-empty";
+    emptyMessage.textContent = "Nenhum áudio salvo. Adicione um nas preferências ⚙.";
+    list.replaceChildren(emptyMessage);
+    return;
+  }
+  list.replaceChildren(...savedAudio.map(track => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quick-audio-item";
+    button.dataset.trackId = track.id;
+    button.textContent = track.name;
+    button.title = "Tocar " + track.name;
+    button.setAttribute("aria-pressed", "false");
+    button.onclick = () => { void playSavedAudio(track.id); };
+    return button;
+  }));
+  syncQuickAudioButtons();
+}
+function syncQuickAudioButtons() {
+  const player = $("#soundPlayer");
+  document.querySelectorAll(".quick-audio-item").forEach(button => {
+    const isPlaying = button.dataset.trackId === loadedSoundId && !player.paused;
+    button.classList.toggle("playing", isPlaying);
+    button.setAttribute("aria-pressed", String(isPlaying));
+  });
+}
+async function playSavedAudio(trackId) {
+  const track = savedAudio.find(item => item.id === trackId);
+  if (!track) return;
+  const player = $("#soundPlayer");
+  if (loadedSoundId === trackId && !player.paused) {
+    player.pause();
+    syncQuickAudioButtons();
+    return;
+  }
+  $("#soundTrack").value = trackId;
+  loadSelectedAudio();
+  await attachSoundToCall();
+  try {
+    player.currentTime = 0;
+    await player.play();
+    if (!getCall()) $("#soundStatus").textContent = "Tocando apenas neste navegador. Entre em uma sala de voz para transmitir.";
+  } catch (error) {
+    $("#soundStatus").textContent = "Não foi possível reproduzir esse áudio.";
+  }
 }
 async function refreshSavedAudio() {
   try { savedAudio = await audioLibrary.list(); showSavedAudio(); }
@@ -53,30 +111,30 @@ async function attachSoundToCall() {
     return false;
   }
 }
-function closeSoundPanel() {
-  $("#soundPanel").classList.add("hide");
+function closeQuickAudioList() {
+  $("#quickAudioList").classList.add("hide");
   $("#bsounds").classList.remove("on");
   $("#bsounds").setAttribute("aria-expanded", "false");
 }
 $("#bsounds").onclick = () => {
-  const open = $("#soundPanel").classList.contains("hide");
-  if (!open) return closeSoundPanel();
-  closeSettings(); $("#soundPanel").classList.remove("hide");
+  const open = $("#quickAudioList").classList.contains("hide");
+  if (!open) return closeQuickAudioList();
+  $("#quickAudioList").classList.remove("hide");
   $("#bsounds").classList.add("on"); $("#bsounds").setAttribute("aria-expanded", "true");
-  void refreshSavedAudio();
 };
-$("#soundClose").onclick = closeSoundPanel;
 $("#soundTrack").onchange = loadSelectedAudio;
 $("#soundFile").onchange = async event => {
   const file = event.target.files[0]; event.target.value = ""; if (!file) return;
-  if (!/\.mp3$/i.test(file.name) || (file.type && !["audio/mpeg", "audio/mp3"].includes(file.type))) {
-    $("#soundStatus").textContent = "Escolha um arquivo MP3."; return;
+  const extension = file.name.split(".").pop().toLowerCase();
+  const audioType = file.type && file.type.startsWith("audio/") ? file.type : audioMimeByExtension[extension];
+  if (!audioType || !$("#soundPlayer").canPlayType(audioType)) {
+    $("#soundStatus").textContent = "Formato não reconhecido ou não compatível com este navegador. Tente MP3, WAV, OGG, Opus, M4A, AAC, FLAC ou WebM."; return;
   }
   if (file.size > 25 * 1024 * 1024) { $("#soundStatus").textContent = "O arquivo deve ter no m\u00e1ximo 25 MB."; return; }
   try {
-    const record = {id: crypto.randomUUID(), name: file.name, type: "audio/mpeg", size: file.size, blob: file, createdAt: Date.now()};
-    await audioLibrary.save(record); savedAudio.push(record); showSavedAudio(); $("#soundTrack").value = record.id; loadSelectedAudio();
-    $("#soundStatus").textContent = "MP3 salvo neste navegador e pronto para tocar.";
+    const record = {id: crypto.randomUUID(), name: file.name, type: audioType, size: file.size, blob: file, createdAt: Date.now()};
+    await audioLibrary.save(record); savedAudio.push(record); showSavedAudio(); $("#soundTrack").value = record.id; loadSelectedAudio(); renderQuickAudioList();
+    $("#soundStatus").textContent = "Áudio salvo neste navegador e pronto para tocar.";
   } catch (error) { $("#soundStatus").textContent = "N\u00e3o foi poss\u00edvel salvar. O armazenamento do navegador pode estar cheio."; }
 };
 $("#soundVolume").value = localStorage.getItem("soundVolume") || "80";
@@ -87,7 +145,7 @@ $("#soundVolume").oninput = event => {
   try { localStorage.setItem("soundVolume", String(value)); } catch (e) {}
 };
 $("#soundPlay").onclick = async () => {
-  if (!$("#soundPlayer").src) { $("#soundStatus").textContent = "Adicione ou escolha um MP3 primeiro."; return; }
+  if (!$("#soundPlayer").src) { $("#soundStatus").textContent = "Adicione ou escolha um áudio primeiro."; return; }
   const attached = await attachSoundToCall();
   try { await $("#soundPlayer").play(); if (!attached && !getCall()) $("#soundStatus").textContent = "Tocando apenas para voc\u00ea; entre em uma sala de voz para transmitir."; }
   catch (error) { $("#soundStatus").textContent = "N\u00e3o foi poss\u00edvel reproduzir esse arquivo."; }
@@ -99,16 +157,18 @@ $("#soundDelete").onclick = async () => {
   catch (error) { $("#soundStatus").textContent = "N\u00e3o foi poss\u00edvel excluir esse \u00e1udio."; }
 };
 $("#soundPlayer").addEventListener("play", () => { if (getCall()) void attachSoundToCall(); });
-document.addEventListener("click", event => { if (!event.target.closest("#soundPanel,#bsounds")) closeSoundPanel(); });
-document.addEventListener("keydown", event => { if (event.key === "Escape") closeSoundPanel(); });
+$("#soundPlayer").addEventListener("pause", syncQuickAudioButtons);
+$("#soundPlayer").addEventListener("ended", syncQuickAudioButtons);
+document.addEventListener("click", event => { if (!event.target.closest("#quickAudioSection")) closeQuickAudioList(); });
+void refreshSavedAudio();
   function cleanupCall(call) {
-    closeSoundPanel();
     $("#soundPlayer").pause(); $("#soundPlayer").currentTime = 0;
+    syncQuickAudioButtons();
     if (call && call.soundDestination) {
       try { soundGain.disconnect(call.soundDestination); } catch (e) {}
       call.soundDestination.stream.getTracks().forEach(track => track.stop());
     }
   }
-  return {attachToCall: attachSoundToCall, isPlaying: () => !$("#soundPlayer").paused, closePanel: closeSoundPanel, cleanupCall};
+  return {attachToCall: attachSoundToCall, isPlaying: () => !$("#soundPlayer").paused, cleanupCall};
 }
 

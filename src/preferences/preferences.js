@@ -10,7 +10,8 @@ function applyTheme() {
   const r = document.documentElement;
   if (userPreferences.theme === "auto") r.removeAttribute("data-theme"); else r.setAttribute("data-theme", userPreferences.theme);
   const dark = userPreferences.theme === "dark" || userPreferences.theme === "black" || (userPreferences.theme === "auto" && mq.matches), a = ACC[userPreferences.acc] || ACC[0];
-  r.style.setProperty("--accent", userPreferences.theme === "black" ? "#007acc" : (dark ? a[2] : a[1])); r.style.setProperty("--on-accent", "#fff");
+  r.style.setProperty("--accent", userPreferences.theme === "black" ? "#39d0bf" : (dark ? a[2] : a[1]));
+  r.style.setProperty("--on-accent", userPreferences.theme === "black" ? "#111418" : "#fff");
   r.style.fontSize = userPreferences.size + "%"; document.body.style.fontFamily = (FONTS[userPreferences.font] || FONTS[0])[1];
 }
 mq.addEventListener("change", applyTheme);
@@ -50,6 +51,36 @@ function labels() {
   $("#lvt").style.left = Math.min(100, Math.round(Math.sqrt(thr()) * 220)) + "%"; $("#lvt").classList.toggle("hide", userPreferences.sens >= 100);
 }
 function upd(constraints) { savePrefs(); applyTheme(); applyAudio(constraints); labels(); }
+const preferenceTabs = [
+  {button: "#prefsTabAppearance", panel: "#prefsPanelAppearance"},
+  {button: "#prefsTabMicrophone", panel: "#prefsPanelMicrophone"},
+  {button: "#prefsTabAudio", panel: "#prefsPanelAudio"}
+];
+function selectPreferenceTab(index, moveFocus = false) {
+  preferenceTabs.forEach((tab, tabIndex) => {
+    const selected = tabIndex === index;
+    const button = $(tab.button), panel = $(tab.panel);
+    button.classList.toggle("on", selected);
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    panel.classList.toggle("hide", !selected);
+    panel.hidden = !selected;
+    if (selected && moveFocus) button.focus();
+  });
+}
+preferenceTabs.forEach((tab, index) => { $(tab.button).onclick = () => selectPreferenceTab(index); });
+$(".prefs-tabs").onkeydown = event => {
+  const currentIndex = preferenceTabs.findIndex(tab => $(tab.button) === event.target);
+  if (currentIndex < 0) return;
+  let nextIndex = currentIndex;
+  if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % preferenceTabs.length;
+  else if (event.key === "ArrowLeft") nextIndex = (currentIndex + preferenceTabs.length - 1) % preferenceTabs.length;
+  else if (event.key === "Home") nextIndex = 0;
+  else if (event.key === "End") nextIndex = preferenceTabs.length - 1;
+  else return;
+  event.preventDefault();
+  selectPreferenceTab(nextIndex, true);
+};
 FONTS.forEach((font, index) => { const fontOption = document.createElement("option"); fontOption.value = index; fontOption.textContent = font[0]; $("#pfont").append(fontOption); });
 $("#ptheme").onchange = e => { userPreferences.theme = e.target.value; upd(); };
 $("#pfont").onchange = e => { userPreferences.font = +e.target.value; upd(); };

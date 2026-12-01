@@ -11,14 +11,18 @@
 </head>
 <body>
 <div id="app">
+<div class="server-rail" aria-label="Navegação principal">
+  <div class="server-mark" aria-hidden="true">S</div>
+  <button class="b" id="bnav" aria-expanded="true" aria-label="Recolher menu de salas" title="Recolher menu de salas">›</button>
+</div>
 <aside aria-label="Salas">
-  <h3>Salas de texto</h3><div id="tl" style="display:contents"></div>
-  <h3>Salas de voz</h3><div id="vl" style="display:contents"></div>
-  <div class="me"><div id="vmini" class="hide" role="group" aria-label="Chamada de voz ativa"><button class="ch" id="vgo" style="display:block;width:100%" title="Voltar para a chamada"></button><div class="r"><button class="b on" id="vmic" aria-pressed="true">Mic: ligado</button><button class="b bad" id="vleave">Sair</button></div></div><button class="ch" id="meinfo" style="width:100%;display:flex;gap:8px;align-items:center" title="Editar perfil"></button><button class="ch" id="bprefs" style="width:100%;display:block">Preferências</button></div>
+  <div class="sidebar-heading"><strong>Salas</strong></div>
+  <h3>Canais de texto</h3><div id="tl" style="display:contents"></div>
+  <h3>Canais de voz</h3><div id="vl" style="display:contents"></div>
+  <div class="me"><div id="vmini" class="hide" role="group" aria-label="Chamada de voz ativa"><button class="ch" id="vgo" style="display:block;width:100%" title="Voltar para a chamada"></button><div class="r"><button class="b on" id="vmic" aria-pressed="true">Mic: ligado</button><button class="b bad" id="vleave">Sair</button></div></div><div id="quickAudioSection"><button class="b" id="bsounds" aria-expanded="false" aria-controls="quickAudioList">Áudios salvos <span id="quickAudioCount">0</span></button><div id="quickAudioList" class="hide" role="group" aria-label="Tocar áudio salvo"></div></div><div class="profile-actions"><button class="ch" id="meinfo" style="width:100%;display:flex;gap:8px;align-items:center" title="Editar perfil"></button><button class="ch" id="bprefs" aria-label="Preferências" title="Preferências">⚙</button></div></div>
 </aside>
 <main>
   <header>
-    <button class="b" id="bnav" aria-expanded="true" aria-label="Recolher menu de salas" title="Recolher menu de salas" style="min-width:36px;font-weight:700">&#8249;</button>
     <b id="title"></b><button class="b" id="bcopy" title="Copiar convite desta sala" aria-label="Copiar convite desta sala">Copiar convite</button><button class="b" id="bpeople" aria-expanded="true" aria-label="Mostrar ou ocultar pessoas" title="Mostrar ou ocultar pessoas" style="min-width:36px;font-weight:700">»</button>
     <span class="vc hide" style="display:contents">
       <select id="qual" aria-label="Qualidade">
@@ -32,10 +36,9 @@
         <option value="detail">Tela: nitidez (texto/slides)</option>
       </select>
       <button class="b" id="bset" aria-label="Configurações da transmissão" title="Configurações da transmissão" aria-expanded="false" style="font-weight:700;min-width:40px">⚙</button>
-      <button class="b" id="bmic">Mic: ligado</button><button class="b" id="bsounds" aria-expanded="false" aria-controls="soundPanel">&Aacute;udios</button>
+      <button class="b" id="bmic">Mic: ligado</button>
       <button class="b" id="bcam">Câmera</button>
       <button class="b" id="bscr">Compartilhar tela</button>
-      <button class="b bad" id="bleave">Sair</button>
     </span>
   </header>
   <div id="setp" class="hide" role="dialog" aria-label="Configurações da transmissão">
@@ -64,18 +67,10 @@
       <div id="cameraInfo" class="set-note" role="status"></div>
     </div>
   </div>
-  <section id="soundPanel" class="hide" role="dialog" aria-label="&Aacute;udio da chamada">
-    <div class="sound-head"><h4>&Aacute;udio da chamada</h4><button class="b" id="soundClose" aria-label="Fechar painel de &aacute;udio">Fechar</button></div>
-    <label class="sound-upload">Adicionar arquivo MP3<input id="soundFile" type="file" accept="audio/mpeg,.mp3"></label>
-    <label>&Aacute;udio salvo<select id="soundTrack"><option value="">Escolha um audio</option></select></label>
-    <audio id="soundPlayer" controls preload="none"></audio>
-    <label>Volume que os participantes ouvem: <output id="soundVolumeValue">80%</output><input id="soundVolume" type="range" min="0" max="100" value="80"></label>
-    <div class="sound-actions"><button class="b on" id="soundPlay">Tocar na chamada</button><button class="b" id="soundStop">Parar</button><button class="b bad" id="soundDelete">Excluir</button></div>
-    <div id="soundStatus" class="set-note" role="status">Os arquivos ficam salvos neste navegador.</div>
-  </section>
   <div id="msgs" role="log" aria-live="polite" aria-label="Mensagens"></div>
   <form id="send" onsubmit="return false"><button type="button" class="b" id="battach" aria-label="Anexar foto ou vídeo" title="Anexar foto ou vídeo" style="font-weight:700;min-width:40px">+</button><input id="mfile" type="file" accept="image/*,video/*" hidden><input id="txt" placeholder="Escreva uma mensagem" autocomplete="off"><button class="b on" id="bsend">Enviar</button></form>
-  <div id="vbar" class="hide"></div><div id="vmsg" class="hide" role="alert"></div>
+  <div id="vbar" class="hide"></div>
+  <div id="vmsg" class="hide" role="alert"><span id="vmsgText"></span><button id="vmsgClose" type="button" aria-label="Fechar aviso" title="Fechar aviso">×</button></div>
   <div id="grid" class="hide"></div>
   <div id="stat" class="hide"></div>
 </main>
@@ -83,23 +78,43 @@
 </div>
 <div id="prefs" class="hide">
   <div id="pcard" role="dialog" aria-modal="true" aria-labelledby="pt">
-    <div class="row"><h2 id="pt">Preferências</h2><button class="b" id="pclose" aria-label="Fechar">✕</button></div>
-    <h3>Aparência</h3>
-    <label>Tema<select id="ptheme"><option value="auto">Automático (do sistema)</option><option value="light">Claro</option><option value="dark">Escuro</option><option value="black">Preto</option></select></label>
-    <div>Cor de destaque<div class="sw" id="pacc" style="margin-top:6px"></div></div>
-    <label>Fonte<select id="pfont"></select></label>
-    <label>Tamanho da letra<select id="psize"><option value="81.25">Muito pequena</option><option value="87.5">Pequena</option><option value="100">Média</option><option value="112.5">Grande</option></select></label>
-    <h3>Microfone</h3>
-    <label><span>Volume de entrada: <b id="pvolv"></b></span><input type="range" id="pvol" min="0" max="200" step="5"></label>
-    <label><span>Sensibilidade: <b id="psensv"></b></span><input type="range" id="psens" min="0" max="100" step="1"></label>
-    <div id="lvl" aria-hidden="true"><i></i><b id="lvt"></b></div>
-    <div style="font-size:.8125rem;color:var(--muted)">Entre numa sala de voz e fale para ver o nível. Sons abaixo da marca vermelha são ignorados; sensibilidade máxima não ignora nada.</div>
-    <label class="chk"><input type="checkbox" id="pnr"> Reduzir ruído e eco</label>
-    <label class="chk"><input type="checkbox" id="pagc"> Ajuste automático de volume</label>
+    <div class="row"><h2 id="pt">Preferências</h2><button class="b" id="pclose" aria-label="Fechar">×</button></div>
+    <div class="prefs-tabs" role="tablist" aria-label="Categorias de preferências">
+      <button type="button" class="b on" id="prefsTabAppearance" role="tab" aria-selected="true" aria-controls="prefsPanelAppearance">Aparência</button>
+      <button type="button" class="b" id="prefsTabMicrophone" role="tab" aria-selected="false" aria-controls="prefsPanelMicrophone" tabindex="-1">Microfone</button>
+      <button type="button" class="b" id="prefsTabAudio" role="tab" aria-selected="false" aria-controls="prefsPanelAudio" tabindex="-1">Áudios salvos</button>
+    </div>
+    <section class="prefs-panel" id="prefsPanelAppearance" role="tabpanel" aria-labelledby="prefsTabAppearance">
+      <h3>Aparência do aplicativo</h3>
+      <label>Tema<select id="ptheme"><option value="auto">Automático (do sistema)</option><option value="light">Claro</option><option value="dark">Escuro</option><option value="black">Preto</option></select></label>
+      <div>Cor de destaque<div class="sw" id="pacc" style="margin-top:6px"></div></div>
+      <label>Fonte<select id="pfont"></select></label>
+      <label>Tamanho da letra<select id="psize"><option value="81.25">Muito pequena</option><option value="87.5">Pequena</option><option value="100">Média</option><option value="112.5">Grande</option></select></label>
+    </section>
+    <section class="prefs-panel hide" id="prefsPanelMicrophone" role="tabpanel" aria-labelledby="prefsTabMicrophone" hidden>
+      <h3>Microfone</h3>
+      <label><span>Volume de entrada: <b id="pvolv"></b></span><input type="range" id="pvol" min="0" max="200" step="5"></label>
+      <label><span>Sensibilidade: <b id="psensv"></b></span><input type="range" id="psens" min="0" max="100" step="1"></label>
+      <div id="lvl" aria-hidden="true"><i></i><b id="lvt"></b></div>
+      <div class="prefs-note">Entre numa sala de voz e fale para ver o nível. Sons abaixo da marca vermelha são ignorados; sensibilidade máxima não ignora nada.</div>
+      <label class="chk"><input type="checkbox" id="pnr"> Reduzir ruído e eco</label>
+      <label class="chk"><input type="checkbox" id="pagc"> Ajuste automático de volume</label>
+    </section>
+    <section class="prefs-panel hide" id="prefsPanelAudio" role="tabpanel" aria-labelledby="prefsTabAudio" hidden>
+      <section id="soundPanel" aria-labelledby="soundHeading">
+        <h3 id="soundHeading">Áudio da chamada</h3>
+        <label class="sound-upload">Adicionar arquivo de áudio<input id="soundFile" type="file" accept="audio/*"></label>
+        <div class="prefs-note">Formatos aceitos dependem do navegador; tente MP3, WAV, OGG, Opus, M4A, AAC, FLAC ou WebM.</div>
+        <label>Áudio salvo<select id="soundTrack"><option value="">Escolha um áudio</option></select></label>
+        <audio id="soundPlayer" controls preload="none"></audio>
+        <label>Volume que os participantes ouvem: <output id="soundVolumeValue">80%</output><input type="range" id="soundVolume" min="0" max="100" value="80"></label>
+        <div class="sound-actions"><button class="b on" id="soundPlay">Tocar áudio selecionado</button><button class="b" id="soundStop">Parar</button><button class="b bad" id="soundDelete">Excluir</button></div>
+        <div id="soundStatus" class="set-note" role="status">Os arquivos ficam salvos neste navegador.</div>
+      </section>
+    </section>
     <button class="b on" id="pdone">Concluir</button>
   </div>
-</div>
-<div id="gate" class="hide">
+</div><div id="gate" class="hide">
   <form id="gform">
     <h2 id="gt">Criar sua conta</h2>
     <label>Nome de usuário<input id="gname" maxlength="20" minlength="2" style="width:100%;margin-top:4px" autocomplete="off" required></label>

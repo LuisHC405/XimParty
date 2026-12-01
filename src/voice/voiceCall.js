@@ -1,9 +1,9 @@
 export function createVoiceCall({$, signaling, getCall, setCall, messageCrud, navigation, show, note, accounts, tiles, soundboard, getCameraStream, getMic, leave, relabel, stats, openText}) {
-const ICE = {iceServers: [{urls: "stun:stun.l.google.com:19302"}]};
+let iceServers = [{urls: "stun:stun.l.google.com:19302"}];
 function q() {
   const h = +$("#res").value, w = Math.round(h * 16 / 9), fps = +$("#fps").value;
   let br = +$("#br").value * 1e6;
-  if (!br) br = Math.max(5e5, Math.round(w * h * fps * 0.065 / 1e5) * 1e5);
+  if (!br) br = Math.min(20e6, Math.max(1e6, Math.round(w * h * fps * 0.085 / 1e5) * 1e5));
   return {w, h, fps, br};
 }
 
@@ -17,6 +17,12 @@ async function openVoice(id) {
   if (getCall()) leave();
   let r;
   try {
+    iceServers = await signaling.getIceServers();
+  } catch (error) {
+    console.warn("Não foi possível carregar servidores ICE; usando STUN padrão.", error);
+    iceServers = [{urls: "stun:stun.l.google.com:19302"}];
+  }
+  try {
     r = await signaling.join(id);
   } catch (error) {
     console.error("Falha ao conectar ao servidor de voz:", error);
@@ -29,17 +35,27 @@ async function openVoice(id) {
   $(".vc").classList.remove("hide"); show("voice");
   $("#grid").innerHTML = '<div class="hint">Conectando…</div>';
   const mic = null;
-  setCall({id, r, me: null, pcs: {}, buf: {}, mic, micOn: true, cam: null, scr: null, tiles: {}, focusedTileId: null, stats: {}});
+  setCall({id, r, me: null, pcs: {}, buf: {}, mic, micOn: true, cam: null, scr: null, tiles: {}, mutedPeers: new Set(), focusedTileId: null, stats: {}});
   $("#grid").replaceChildren();
   if (mic) tiles.addTile(mic, "Você (mic)", true, true);
   getCall().offs = [
     r.onPeers(ch => {
-      ch.joined.forEach(participant => { if (participant.isMe) { if (participant.sameTab) getCall().me = participant.peer; } else getPc(participant.peer); });
+      const localParticipant = ch.joined.find(participant => participant.isMe && participant.sameTab);
+      if (localParticipant) getCall().me = localParticipant.peer;
+      ch.joined.filter(participant => !participant.isMe).forEach(participant => getPc(participant.peer));
       ch.left.forEach(participant => dropPeer(participant.peer));
+      Object.values(getCall().pcs).forEach(peerConnection => tune(peerConnection));
       accounts.renderVoiceRoomMembers();
       relabel();
+      void stats();
     }),
-    r.on("sig", onSig)
+    r.on("sig", onSig),
+    r.on("replaced", () => {
+      if (!getCall() || getCall().r !== r) return;
+      note("Esta conta entrou na sala em outra aba. Esta conexão foi encerrada.");
+      leave();
+      openText(window._room || "geral");
+    })
   ];
   pres();
   getCall().timer = setInterval(stats, 2000);
@@ -52,27 +68,73 @@ function pres() {
   if (!getCall()) return;
   getCall().r.presence({nick: accounts.nick, photo: accounts.profile && accounts.profile.photo ? accounts.profile.photo : "", cam: getCall().cam ? getCall().cam.id : null, scr: getCall().scr ? getCall().scr.id : null, mic: !!getCall().mic && getCall().micOn}).catch(() => {});
 }
+function isPeerMuted(peerId) {
+  return !!(getCall() && getCall().mutedPeers.has(peerId));
+}
+function togglePeerMute(peerId) {
+  const call = getCall();
+  if (!call) return false;
+  const shouldMute = !call.mutedPeers.has(peerId);
+  if (shouldMute) call.mutedPeers.add(peerId);
+  else call.mutedPeers.delete(peerId);
+  document.querySelectorAll('audio[id^="a"]').forEach(audio => {
+    if (audio.dataset.peerId === peerId) audio.muted = shouldMute;
+  });
+  return shouldMute;
+}
 
 function getPc(peer) {
   if (getCall().pcs[peer]) return getCall().pcs[peer];
-  const pc = new RTCPeerConnection(ICE);
+  const pc = new RTCPeerConnection({iceServers});
   pc._peer = peer; pc._snd = {}; pc._q = [];
   pc._polite = !!getCall().me && getCall().me < peer;
   getCall().pcs[peer] = pc;
   pc.onicecandidate = e => { if (e.candidate) sig(peer, {ice: e.candidate.toJSON()}); };
+  pc.oniceconnectionstatechange = () => {
+    if (pc.iceConnectionState === "failed") {
+      note("A rota de rede para um participante falhou. Um servidor TURN pode ser necessário para esta rede.");
+      if (!pc._iceRestartAttempted && typeof pc.restartIce === "function") {
+        pc._iceRestartAttempted = true;
+        pc.restartIce();
+      }
+    } else if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+      pc._iceRestartAttempted = false;
+    }
+    void stats();
+  };
   pc.onnegotiationneeded = async () => {
     try { pc._making = true; await pc.setLocalDescription(); sendDesc(peer, pc.localDescription); }
     catch (e) { console.error(e); } finally { pc._making = false; }
   };
   pc.onsignalingstatechange = () => { if (pc.signalingState === "stable") tune(pc); };
   pc.ontrack = e => {
-    const st = e.streams[0]; if (!st) return;
+    // Alguns navegadores entregam faixas WebRTC sem associá-las a um MediaStream.
+    // Crie um stream para essa faixa, em vez de descartar o vídeo remoto.
+    const st = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
     if (e.track.kind === "audio") {
       let a = document.getElementById("a" + st.id);
       if (!a) { a = document.createElement("audio"); a.id = "a" + st.id; a.autoplay = true; document.body.append(a); }
+      a.dataset.peerId = peer;
+      a.muted = isPeerMuted(peer);
       a.srcObject = st;
-    } else tiles.addTile(st, "", false, false, peer);
-    st.onremovetrack = () => { if (!st.getVideoTracks().length) tiles.removeTile(st.id); };
+    } else {
+      const participant = getCall().r.peers().find(currentParticipant => currentParticipant.peer === peer);
+      const presence = participant && participant.presence ? participant.presence : {};
+      const videoTrack = st.getVideoTracks()[0];
+      const displaySurface = videoTrack && videoTrack.getSettings ? videoTrack.getSettings().displaySurface : "";
+      const sourceType = presence.scr === st.id || displaySurface ? "scr" : "cam";
+      tiles.addTile(st, "", false, false, peer, sourceType);
+      const tile = getCall().tiles[st.id];
+      if (tile) {
+        const startPlayback = () => { void tile.video.play().catch(error => console.warn("A reprodução do vídeo remoto foi bloqueada pelo navegador:", error)); };
+        e.track.addEventListener("unmute", startPlayback);
+        e.track.addEventListener("ended", () => tiles.removeTile(st.id), {once: true});
+        startPlayback();
+      }
+    }
+    st.onremovetrack = () => {
+      if (!st.getVideoTracks().some(track => track.readyState === "live")) tiles.removeTile(st.id);
+    };
   };
   [getCall().mic, getCameraStream(), getCall().scr, getCall().soundStream].forEach(s => s && addStream(pc, s));
   return pc;
@@ -80,24 +142,20 @@ function getPc(peer) {
 function addStream(pc, s) {
   s.getTracks().forEach(t => {
     const snd = pc.addTrack(t, s); pc._snd[t.id] = snd;
-    if (t.kind === "video") {
-      try {
-        const tr = pc.getTransceivers().find(x => x.sender === snd);
-        const pref = ["video/AV1", "video/VP9", "video/H264", "video/VP8"];
-        const cs = RTCRtpSender.getCapabilities("video").codecs;
-        cs.sort((a, b) => (pref.indexOf(a.mimeType) + 9) % 9 - (pref.indexOf(b.mimeType) + 9) % 9);
-        tr.setCodecPreferences(cs);
-      } catch (e) {}
-    }
+    if (t.kind === "video" && !t.contentHint) t.contentHint = "motion";
   });
 }
 function tune(pc) {
   const qualitySettings = q();
-  pc.getSenders().forEach(s => {
+  const videoSenders = pc.getSenders().filter(sender => sender.track && sender.track.kind === "video");
+  const participantCount = Math.max(1, Object.keys(getCall().pcs).length);
+  videoSenders.forEach(s => {
     if (!s.track || s.track.kind !== "video") return;
     const isScr = getCall().scr && getCall().scr.getTracks().includes(s.track);
-  const senderParameters = s.getParameters(); if (!senderParameters.encodings || !senderParameters.encodings.length) senderParameters.encodings = [{}];
-    senderParameters.encodings[0].maxBitrate = qualitySettings.br; senderParameters.encodings[0].maxFramerate = qualitySettings.fps;
+    const senderParameters = s.getParameters(); if (!senderParameters.encodings || !senderParameters.encodings.length) senderParameters.encodings = [{}];
+    const streamShare = videoSenders.length > 1 ? (isScr ? 0.75 : 0.25 / (videoSenders.length - 1)) : 1;
+    senderParameters.encodings[0].maxBitrate = Math.max(300_000, Math.floor(qualitySettings.br * streamShare / participantCount));
+    senderParameters.encodings[0].maxFramerate = qualitySettings.fps;
     senderParameters.encodings[0].scaleResolutionDownBy = Math.max(1, (s.track.getSettings().height || qualitySettings.h) / qualitySettings.h);
     senderParameters.degradationPreference = (isScr && $("#hint").value === "detail") ? "maintain-resolution" : "maintain-framerate";
     s.setParameters(senderParameters).catch(() => {});
@@ -105,6 +163,8 @@ function tune(pc) {
 }
 function dropPeer(peer) {
   const pc = getCall().pcs[peer]; if (pc) { pc.close(); delete getCall().pcs[peer]; }
+  document.querySelectorAll('audio[id^="a"]').forEach(audio => { if (audio.dataset.peerId === peer) audio.remove(); });
+  getCall().mutedPeers.delete(peer);
   Object.keys(getCall().tiles).forEach(id => { if (getCall().tiles[id].peer === peer) tiles.removeTile(id); });
 }
 
@@ -136,5 +196,5 @@ async function onSig(m) {
   } catch (e) { console.error(e); }
 }
 
-  return {openVoice, q, updatePresence: pres, addStream, tune};
+  return {openVoice, q, updatePresence: pres, addStream, tune, isPeerMuted, togglePeerMute};
 }
