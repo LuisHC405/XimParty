@@ -4,7 +4,8 @@ export function createSoundboard({$, getCall, addStream}) {
   const audioLibrary = createAudioLibrary();
   let savedAudio = [], soundObjectUrl = null, loadedSoundId = null, soundContext = null, soundSource = null, soundGain = null;
 const audioMimeByExtension = {
-  mp3: "audio/mpeg", wav: "audio/wav", wave: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg",
+  mp3: "audio/mpeg", mpag: "audio/mpeg", mpeg: "audio/mpeg", mpg: "audio/mpeg", mpga: "audio/mpeg",
+  mp2: "audio/mpeg", mp1: "audio/mpeg", wav: "audio/wav", wave: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg",
   opus: "audio/opus", m4a: "audio/mp4", aac: "audio/aac", flac: "audio/flac", webm: "audio/webm", weba: "audio/webm"
 };
 function showSavedAudio() {
@@ -128,7 +129,7 @@ $("#soundFile").onchange = async event => {
   const extension = file.name.split(".").pop().toLowerCase();
   const audioType = file.type && file.type.startsWith("audio/") ? file.type : audioMimeByExtension[extension];
   if (!audioType || !$("#soundPlayer").canPlayType(audioType)) {
-    $("#soundStatus").textContent = "Formato não reconhecido ou não compatível com este navegador. Tente MP3, WAV, OGG, Opus, M4A, AAC, FLAC ou WebM."; return;
+    $("#soundStatus").textContent = "Formato não reconhecido ou não compatível com este navegador. Tente MP3/MPAG, WAV, OGG, Opus, M4A, AAC, FLAC ou WebM."; return;
   }
   if (file.size > 25 * 1024 * 1024) { $("#soundStatus").textContent = "O arquivo deve ter no m\u00e1ximo 25 MB."; return; }
   try {
